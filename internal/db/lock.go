@@ -15,14 +15,12 @@ func AdvisoryLock(ctx context.Context, pool *Pool, key int64, fn func() error) e
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, key); err != nil {
 		return fmt.Errorf("acquire advisory lock: %w", err)
 	}
-	defer unlockAdvisoryThroughPool(pool, key)
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, key)
+	}()
 	return fn()
-}
-
-func unlockAdvisoryThroughPool(pool *Pool, key int64) {
-	unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_, _ = pool.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, key)
 }
 
 func WaitForDatabase(ctx context.Context, pool *Pool, attempts int, delay time.Duration) error {
